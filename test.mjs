@@ -1,7 +1,7 @@
 // node test.mjs : vérifie le moteur de calcul contenu dans index.html
 import assert from "node:assert/strict"; import fs from "node:fs";
 const src = fs.readFileSync(new URL("index.html", import.meta.url), "utf8").match(/<script id="core">([\s\S]*?)<\/script>\s*<script id="schemas">([\s\S]*?)<\/script>/).slice(1).join("");
-const c = new Function(src + ";return {BASE,PRI,M,G,analyse,advise,load,sides,monday,addDays,groupsOf,frame,patOf,PAT,thumb,varOf,gripSvg,CYCLES,nextUp,weekSay}")();
+const c = new Function(src + ";return {BASE,PRI,M,G,analyse,advise,load,sides,monday,addDays,groupsOf,frame,patOf,PAT,thumb,varOf,gripSvg,weekSay}")();
 const X = Object.fromEntries(c.BASE.map(e => [e.id, e])), bench = "developpe-couche-barre";
 assert(c.BASE.length > 250); for (const l of Object.values(c.PRI)) for (const id of l) assert(X[id], id);
 for (const e of c.BASE) for (const k in e.m) assert(c.G[c.M[k][1]]);
@@ -53,16 +53,6 @@ const vus = {}; for (const e of c.BASE) { const v = c.varOf(e), k = c.thumb(e) +
 assert(c.varOf({ n: "Tractions pronation" }).g !== c.varOf({ n: "Tractions supination (chin-up)" }).g);
 // repères hebdomadaires : bornes de Pelland 2026
 assert.deepEqual([3.5, 4, 10, 10.5, 18, 18.5].map(n => c.weekSay(n).slice(0, 8)), ["Il en fa", "Tu es da", "Tu es da", "Le gain ", "Le gain ", "Au-delà "]);
-// cycle : la prochaine séance suit les muscles de la dernière, pas son nom
-const it = (...ids) => ids.map(ex => ({ ex, sets: Array(3).fill({ kg: 20, r: 10, ok: true, rir: "2" }) })), P1 = { name: "Pecs triceps", items: it(bench, "barre-au-front-skull-crusher") }, P2 = { name: "Poussée", items: it(bench, "elevations-laterales-halteres", "extension-triceps-poulie-haute-corde") };
-const D = { name: "Dos, Biceps", items: it("tractions-pronation", "rowing-barre-buste-penche", "curl-barre-ez") }, J = { name: "Jambes", items: it("squat-barre-barre-haute", "souleve-de-terre-roumain-barre", "mollets-debout-machine") }, F = { name: "Tout", items: it(bench, "rowing-barre-buste-penche", "squat-barre-barre-haute") };
-const suite = (cyc, tpls, ...past) => { const n = c.nextUp(tpls, past, cyc, X); return n.t?.name || "créer " + n.step?.[0]; }, tous = [P1, P2, D, J];
-assert.equal(suite("libre", [P1, P2, D], P2), "Dos, Biceps"); assert.equal(suite("libre", [P1, P2, D], P2, D), "Pecs triceps"); assert.equal(suite("libre", tous, P1, D), "Jambes");
-assert.equal(suite("ppl", tous), "Pecs triceps"); assert.equal(suite("ppl", tous, P1), "Dos, Biceps"); assert.equal(suite("ppl", tous, P1, D), "Jambes"); assert.equal(suite("ppl", tous, P1, D, J), "Poussée"); assert.equal(suite("ppl", [P1, D], P1, D), "créer Jambes");
-assert.equal(suite("half", tous, P1), "Jambes"); assert.equal(suite("half", tous, J), "Pecs triceps"); assert.equal(suite("full", [P1, F], F), "Tout"); assert.equal(suite("full", [P1], P1), "créer Corps entier");
-assert.equal(suite("libre", []), "créer undefined");
-// une séance sans série validée ne fait pas avancer le cycle ; une séance renommée est quand même reconnue
-assert.equal(suite("ppl", tous, P1, { name: "Dos, Biceps", items: [{ ex: "curl-barre-ez", sets: [{ r: 10, ok: false }] }] }), "Dos, Biceps"); assert.equal(suite("ppl", tous, { ...P1, name: "Mardi" }), "Dos, Biceps");
 console.log("OK,", c.BASE.length, "exercices");
 
 // version téléphone : garde tout sur l'appareil, envoie au retour du réseau, ne perd ni n'écrase rien
