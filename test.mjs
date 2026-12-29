@@ -1,7 +1,7 @@
 // node test.mjs : vérifie le moteur de calcul contenu dans index.html
 import assert from "node:assert/strict"; import fs from "node:fs";
 const src = fs.readFileSync(new URL("index.html", import.meta.url), "utf8").match(/<script id="core">([\s\S]*?)<\/script>\s*<script id="schemas">([\s\S]*?)<\/script>/).slice(1).join("");
-const c = new Function(src + ";return {BASE,PRI,M,G,analyse,advise,load,sides,monday,addDays,groupsOf,frame,patOf,PAT,thumb,varOf,gripSvg,weekSay}")();
+const c = new Function(src + ";return {BASE,PRI,M,G,analyse,advise,load,sides,monday,addDays,groupsOf,frame,patOf,PAT,thumb,varOf,gripSvg,weekSay,share}")();
 const X = Object.fromEntries(c.BASE.map(e => [e.id, e])), bench = "developpe-couche-barre";
 assert(c.BASE.length > 250); for (const l of Object.values(c.PRI)) for (const id of l) assert(X[id], id);
 for (const e of c.BASE) for (const k in e.m) assert(c.G[c.M[k][1]]);
@@ -53,6 +53,9 @@ const vus = {}; for (const e of c.BASE) { const v = c.varOf(e), k = c.thumb(e) +
 assert(c.varOf({ n: "Tractions pronation" }).g !== c.varOf({ n: "Tractions supination (chin-up)" }).g);
 // repères hebdomadaires : bornes de Pelland 2026
 assert.deepEqual([3.5, 4, 10, 10.5, 18, 18.5].map(n => c.weekSay(n).slice(0, 8)), ["Il en fa", "Tu es da", "Tu es da", "Le gain ", "Le gain ", "Au-delà "]);
+// parts par muscle : total toujours égal à 100
+assert.deepEqual(c.share({ pec: 7, tri: 2, ep: 1, dos: 0 }), [["pec", 70], ["tri", 20], ["ep", 10]]); assert.deepEqual(c.share({}), []);
+for (const o of [{ a: 1, b: 1, c: 1 }, { a: 5, b: 2.5, c: 1.5, d: 4, e: 3, f: .5, g: 7 }, { a: 1 }]) assert.equal(c.share(o).reduce((n, x) => n + x[1], 0), 100);
 console.log("OK,", c.BASE.length, "exercices");
 
 // version téléphone : garde tout sur l'appareil, envoie au retour du réseau, ne perd ni n'écrase rien
