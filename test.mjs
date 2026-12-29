@@ -69,9 +69,11 @@ console.log("OK,", c.BASE.length, "exercices");
 {
   const html = fs.readFileSync(new URL("index.html", import.meta.url), "utf8"), carnet = new Function(html.match(/<script id="web">([\s\S]*?)<\/script>/)[1] + ";return carnet")();
   const mem = {}, store = { getItem: k => mem[k] ?? null, setItem: (k, v) => mem[k] = v, removeItem: k => delete mem[k] }, db = new Map([["sessions/old", { n: 1 }]]);
-  let net = true, dead = false, asked = 0, renewed = 0; const ok = (b, s = 200) => ({ ok: s < 400, status: s, json: async () => b });
+  let net = true, dead = false, asked = 0, renewed = 0, sent = ""; const ok = (b, s = 200) => ({ ok: s < 400, status: s, json: async () => b });
   const http = async (u, o) => {
     if (!net) throw Error("réseau"); const p = new URL(u);
+    if (p.pathname.endsWith("/user")) return o.headers.Authorization !== "Bearer lien" ? ok({}, 403) : JSON.parse(o.body).password === "ancien12" ? ok({ error_code: "same_password" }, 422) : ok({ id: "u1" });
+    if (p.pathname.endsWith("/recover")) { sent = p.searchParams.get("redirect_to"); return ok({}); }
     if (p.pathname.startsWith("/auth")) { const b = JSON.parse(o.body); if (b.refresh_token) renewed++; if (dead || b.password === "faux") return ok({}, 400); return ok({ access_token: "a", refresh_token: "r", expires_in: 30, user: { id: "u1" } }); }
     if (o.method === "POST") { const b = JSON.parse(o.body); db.set(b.coll + "/" + b.id, b.data); return ok(null); }
     if (o.method === "DELETE") { db.delete(p.searchParams.get("coll").slice(3) + "/" + p.searchParams.get("id").slice(3)); return ok(null); }
@@ -85,5 +87,10 @@ console.log("OK,", c.BASE.length, "exercices");
   net = true; await w.sync(); assert.equal(w.waiting(), 0); assert.deepEqual([...db], [["sessions/a", { n: 2 }]]); assert.deepEqual(seen, { a: { n: 2 } });
   net = false; await w.collection("sessions").doc("b").set({ n: 3 }); net = true; dead = true; await w.sync(); assert.equal(asked, 1); assert(!w.ready()); assert.equal(w.waiting(), 1); // session expirée : rien n'est perdu
   dead = false; await w.login("e", "bon"); await w.sync(); assert.equal(db.get("sessions/b").n, 3);
+  // mot de passe oublié : le compte ne s'ouvre qu'avec un lien valable et un mot de passe accepté
+  w.logout(); w = mkC(); const k = { access_token: "lien", refresh_token: "r", expires_in: "3600" };
+  assert.equal(await w.forgot("e", "https://a.b/gym/"), ""); assert.equal(sent, "https://a.b/gym/");
+  assert.match(await w.renewPass({ access_token: "vieux" }, "nouveau12"), /expiré/); assert.match(await w.renewPass(k, "ancien12"), /déjà/); assert(!w.ready());
+  assert.equal(await w.renewPass(k, "nouveau12"), ""); assert(w.ready()); w.collection("sessions").onSnapshot(see); assert.equal(seen.b.n, 3);
   console.log("OK, version téléphone");
 }

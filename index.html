@@ -1308,6 +1308,13 @@ function carnet({ url, key }, store, http, onLogin) {
     ready: () => !!auth?.r, waiting: () => Object.keys(st?.dirty || {}).length,
     sync: () => run(async () => { await push(); await pull(); }),
     login: async (email, password) => { const r = await post("/auth/v1/token?grant_type=password", { email, password }); if (!r.ok) return r.status === 400 ? "E-mail ou mot de passe incorrect." : "Connexion impossible pour l'instant."; signed(await r.json()); return ""; },
+    forgot: async (email, back) => { const r = await post("/auth/v1/recover?redirect_to=" + encodeURIComponent(back), { email }); return r.ok ? "" : r.status === 429 ? "Trop de demandes. Réessaie dans une heure." : "Envoi impossible pour l'instant."; },
+    /* k : jetons du lien reçu par e-mail. Le compte n'est ouvert qu'une fois le nouveau mot de passe accepté */
+    renewPass: async (k, password) => {
+      const r = await http(url + "/auth/v1/user", { method: "PUT", headers: { apikey: key, "Content-Type": "application/json", Authorization: "Bearer " + k.access_token }, body: JSON.stringify({ password }) }), d = await r.json().catch(() => ({}));
+      if (r.ok) { signed({ access_token: k.access_token, refresh_token: k.refresh_token, expires_in: +k.expires_in || 60, user: d }); return ""; }
+      const c = d.error_code || d.code; return c === "same_password" ? "C'est déjà ton mot de passe actuel. Choisis-en un autre." : c === "weak_password" ? "Mot de passe trop simple. Allonge-le." : r.status === 401 || r.status === 403 ? "Ce lien a expiré. Redemandes-en un." : "Changement impossible pour l'instant.";
+    },
     logout: () => { store.removeItem("gymtrack-auth"); },
     collection: c => ({ onSnapshot: f => { subs[c] = f; if (st.at) emit(c); }, doc: id => ({ set: async d => touch(c, id, d), delete: async () => touch(c, id) }) })
   };
@@ -1380,27 +1387,31 @@ function body(level) {
 const NAV = { semaine: ["Accueil", '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>'], seance: ["Séance", '<path d="M7 6v12M17 6v12M3 9v6M21 9v6M7 12h10"/>'], exos: ["Exercices", '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'], progres: ["Progrès", '<path d="M4 20V12M10 20V8M16 20v-6M22 20V4"/>'] };
 const top = h => `<header class="top"><div class="in">${h}</div></header>`, sec = (t, h) => `<section class="in">${t ? `<h2>${t}</h2>` : ""}${h}</section>`;
 const note = () => loaded ? "" : `<div class="note" role="status"><div class="in">${esc(status)}</div></div>`;
-let web = null, entered; // version téléphone : carnet Supabase, puis suite du démarrage après connexion
+let web = null, entered, link = null; // version téléphone : carnet Supabase, puis suite du démarrage après connexion
 function login() {
   if ($("logF")) return; $("nav").parentNode.hidden = true;
-  $("app").innerHTML = top(`<div class="hd1"><div><span class="hi">Bienvenue sur</span><h1>GymTrack</h1></div></div>`) + sec("", `<form id="logF" class="st"><p class="mut">Connecte-toi avec le même compte que CashTrack.</p><input class="f" name="email" type="email" autocomplete="username" required placeholder="E-mail" aria-label="E-mail"><input class="f" name="password" type="password" autocomplete="current-password" required placeholder="Mot de passe" aria-label="Mot de passe"><p class="err" role="alert" hidden></p><button class="btn p">Se connecter</button></form>`);
+  const f = (n, t, a, l, x = "") => `<input class="f" name="${n}" type="${t}" autocomplete="${a}" required placeholder="${l}" aria-label="${l}" ${x}>`;
+  $("app").innerHTML = top(`<div class="hd1"><div><span class="hi">${link?.access_token ? "Choisis ton" : "Bienvenue sur"}</span><h1>${link?.access_token ? "Nouveau mot de passe" : "GymTrack"}</h1></div></div>`) + sec("", `<form id="logF" class="st">${link?.access_token
+    ? `<p class="mut">Il servira aussi pour CashTrack. 8 caractères au minimum.</p>${f("password", "password", "new-password", "Nouveau mot de passe", 'minlength="8"')}<p class="err" role="alert" hidden></p><button class="btn p">Enregistrer</button>`
+    : `<p class="mut">Connecte-toi avec le même compte que CashTrack.</p>${f("email", "email", "username", "E-mail")}${f("password", "password", "current-password", "Mot de passe")}<p class="err" role="alert" ${link ? "" : "hidden"}>${link ? "Ce lien a expiré ou a déjà servi. Redemandes-en un." : ""}</p><button class="btn p">Se connecter</button><button type="button" class="btn q" data-a="forgot">Mot de passe oublié</button>`}</form>`);
 }
 document.addEventListener("submit", async e => {
   if (e.target.id !== "logF") return; e.preventDefault(); const f = e.target, b = f.querySelector("button"), m = f.querySelector(".err"); b.disabled = true; m.hidden = true;
-  const bad = await web.login(f.email.value.trim(), f.password.value).catch(() => "Pas de réseau. Réessaie dans un instant."); b.disabled = false;
+  const bad = await (link?.access_token ? web.renewPass(link, f.password.value) : web.login(f.email.value.trim(), f.password.value)).catch(() => "Pas de réseau. Réessaie dans un instant."); b.disabled = false;
   if (bad) { m.textContent = bad; m.hidden = false; return; }
-  $("nav").parentNode.hidden = false; render(); entered?.(); web.sync();
+  link = null; $("nav").parentNode.hidden = false; render(); entered?.(); web.sync();
 });
 async function phone() {
   web = carnet(SB, localStorage, (u, o) => fetch(u, o), () => { shut(); render(); });
+  const k = Object.fromEntries(new URLSearchParams(location.hash.slice(1))); if (k.error || (k.access_token && k.type === "recovery")) { link = k; history.replaceState(null, "", location.pathname); if (k.access_token) web.logout(); }
   navigator.serviceWorker?.register("sw.js").catch(() => {});
   const wake = () => { if (document.visibilityState === "visible" && web.ready()) web.sync(); };
   document.addEventListener("visibilitychange", wake); addEventListener("online", wake);
-  if (!web.ready()) await new Promise(r => { entered = r; render(); });
+  if (link?.access_token || !web.ready()) await new Promise(r => { entered = r; render(); });
   setTimeout(wake); return web;
 }
 function render() {
-  if (web && !web.ready()) return login();
+  if (web && (link?.access_token || !web.ready())) return login();
   $("nav").innerHTML = Object.entries(NAV).map(([k, [n, i]]) => `<button data-a="tab" data-t="${k}" ${k === tab ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${n}</button>`).join("");
   if (report && !S.some(s => s.id === report)) report = null;
   $("app").innerHTML = report ? vReport(S.find(s => s.id === report)) : { semaine: vWeek, seance: vSess, exos: vExos, progres: vProg }[tab]();
@@ -1647,6 +1658,11 @@ const A = {
   help: () => sheet(`<h3>Répétitions en réserve</h3><p>Combien de répétitions aurais-tu encore pu faire à la fin de la série ?</p><div><div class="row"><b>0</b><span>Échec, plus aucune possible</span></div><div class="row"><b>1 à 3</b><span>Zone idéale pour la masse</span></div><div class="row"><b>4+</b><span>Trop facile, compte pour une demi-série</span></div><div class="row"><b>Échauf.</b><span>Échauffement, non compté</span></div></div>${X_}`),
   day: b => daySheet(b.dataset.id), back: b => { back = Math.max(0, back + +b.dataset.n); render(); },
   rep: b => { hide(); if (edit) { save(true); edit = null; } report = b.dataset.id; go(); }, repX: () => { report = null; go(); },
+  forgot: async b => {
+    const f = $("logF"), m = f.querySelector(".err"); m.hidden = false; if (!f.email.value.trim() || !f.email.checkValidity()) { m.textContent = "Écris d'abord ton e-mail au-dessus."; return f.email.focus(); }
+    b.disabled = true; const bad = await web.forgot(f.email.value.trim(), location.origin + location.pathname).catch(() => "Pas de réseau. Réessaie dans un instant."); b.disabled = !bad;
+    m.className = bad ? "err" : "mut"; m.textContent = bad || "Si ce compte existe, un e-mail vient de partir. Ouvre son lien pour choisir un nouveau mot de passe.";
+  },
   out: () => { web.logout(); location.reload(); }, cyc: cycSheet, cycSet: b => { cfg.cycle = b.dataset.k; saveCfg(); render(); redo(cycSheet); },
   tpl: b => tplSheet(b.dataset.id), addS: addSheet,
   open: b => { hide(); open(b.dataset.c, b.dataset.id); }, new: () => { hide(); newS(); }, start: b => { hide(); if (edit) save(true); newS(T.find(t => t.id === b.dataset.id)); }, newT: () => { hide(); open("templates", uid(), { name: "Nouveau programme", ts: Date.now(), items: [] }); },
