@@ -539,6 +539,11 @@ function repFit(r, goal) {
 }
 /* Volume utile d'un muscle en une séance : au-delà d'environ 11 séries, le gain de muscle en plus n'est plus détectable (Remmert 2026, 67 études). Ce n'est pas un plafond. */
 const USEFUL = 11;
+/* Séries utiles par muscle sur une période : un même jour ne compte jamais plus que USEFUL, quel que soit le nombre de séances. days : [date, bilan] */
+function useful(days) {
+  const d = {}, o = {}; days.forEach(([date, a]) => { const x = d[date] ||= {}; for (const k in a.g) x[k] = (x[k] || 0) + a.g[k].stim; });
+  Object.values(d).forEach(x => { for (const k in x) o[k] = (o[k] || 0) + Math.min(USEFUL, x[k]); }); return o;
+}
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 
 /* Bilan d'une séance. history : autres séances terminées ; bwAt(date) : poids du corps connu à cette date */
@@ -1459,7 +1464,7 @@ function daySheet(id) {
 }
 function vWeek() {
   const p = period(), w = sum(p.l), now = !back, live = S.find(s => !s.done), seg = (n, t) => `<button class="chip" data-a="per" data-n="${n}" aria-pressed="${p.n === n}">${t}</button>`;
-  const L = g => (w.st[g] || 0) / (WEEK.high * p.n / 7);
+  const ut = useful(p.l.map(s => [s.date, bil(s)])), L = g => (ut[g] || 0) / (WEEK.high * p.n / 7);
   const pcs = share(w.st).map(([g, n]) => `<button data-a="mus" data-g="${g}"><b>${n} %</b><span>${G[g]}</span></button>`).join("");
   return top(`<div class="hd1"><div><span class="hi">${p.n === 7 ? (now ? "Cette semaine" : "Semaine du") : now ? "30 derniers jours" : "30 jours, du"}</span><h1>${now ? dl(today(), { weekday: "long", day: "numeric", month: "short" }) : `${dl(p.from, SH)} au ${dl(p.end, SH)}`}</h1></div>${arrows(p)}</div>
     <div class="seg" role="group" aria-label="Période affichée">${seg(7, "Semaine")}${seg(30, "30 jours")}</div>
