@@ -61,6 +61,7 @@ section.in:has(>.st:only-child){background:none;box-shadow:none;padding-inline:4
 .hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px;align-items:center}
 .facts{display:grid;gap:12px;font-size:13px;color:var(--mut)}.facts b{display:block;font-size:26px;font-weight:300;letter-spacing:-.03em;line-height:1.15;color:var(--ink)}
 .top .fig{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:14px;align-items:center}.lgd{grid-column:1/-1;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--mut)}.lgd i{flex:1;height:6px;border-radius:999px}
+.did{width:100%;grid-column:1/-1;align-items:start}.did small{margin-top:3px}.did small:has(i){display:grid;grid-template-columns:6em minmax(0,1fr)}.did small i{font-style:normal;color:var(--ink)}
 .pcs:has(p){width:7.25rem}
 .pcs button{display:flex;align-items:center;gap:7px;width:100%;min-height:25px;padding:0;border:0;background:none;font-size:13px;line-height:1.2;color:var(--mut);text-align:left;white-space:nowrap}.pcs b{min-width:2.7em;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
 .body{display:block;width:100%;height:auto;max-height:310px}
@@ -508,6 +509,8 @@ const byDate = (a, b) => a.date.localeCompare(b.date) || (a.start || 0) - (b.sta
 
 /* Poids par groupe d'une série : 1 si le muscle est visé (4-5), 0,5 en secondaire (3), 0 en stabilisation */
 function groupsOf(ex) { const b = {}; for (const [k, v] of Object.entries(ex.m)) { const g = M[k][1], w = v >= 4 ? 1 : v === 3 ? .5 : 0; if (w) b[g] = Math.max(b[g] || 0, w); } return b; }
+/* Muscles d'un exercice : principaux, secondaires (comptés pour moitié), un peu sollicités (non comptés) */
+function impact(ex) { const b = groupsOf(ex), of = w => Object.keys(b).filter(g => b[g] === w); return { main: of(1), sec: of(.5), light: [...new Set(Object.keys(ex.m).map(k => M[k][1]))].filter(g => !b[g]) }; }
 /* Séries prévues par muscle */
 function muscles(items, byId) {
   const g = {}; (items || []).forEach(i => { const e = byId[i.ex], n = (i.sets || []).length || 1; if (e && n) for (const [k, w] of Object.entries(groupsOf(e))) g[k] = (g[k] || 0) + w * n; }); return g;
@@ -1434,13 +1437,17 @@ function homeProg(p) {
     <div class="axe ${p.n === 7 ? "j" : ""}">${p.n === 7 ? ds.map(d => `<span class="${d.d === t ? "now" : ""}">${dl(d.d, { weekday: "short" })}</span>`).join("") : `<span>${dl(p.from, SH)}</span><span>${back ? dl(p.end, SH) : "Aujourd'hui"}</span>`}</div><div class="axe"><span class="k" style="--c:var(--red)">Séance, selon le volume utile</span><span class="k" style="--c:var(--repos)">Repos</span></div></div>`);
 }
 /* Détail d'une séance passée : séries faites et évolution par rapport à la fois d'avant */
+/* Séries à la suite, regroupées quand la charge ne change pas : « 20 kg × 10, 10, 8 » */
+function setsTxt(w, u = "r") {
+  const g = []; w.forEach(x => { const l = g.at(-1); if (l && u === "r" && +l.kg === +x.kg) l.r.push(x.r); else g.push({ kg: x.kg, r: [x.r] }); });
+  return g.map(x => setTxt({ kg: x.kg, r: x.r.length > 1 ? x.r.join(", ") : x.r[0] }, u)).join(" / ");
+}
 function daySheet(id) {
   const all = done().sort(byDate), k = all.findIndex(s => s.id === id), s = all[k]; if (!s) return; const a = bil(s);
   const go = (n, lab, ic) => `<button class="ic" data-a="day" data-id="${esc(all[k + n]?.id || "")}" aria-label="${lab}" ${all[k + n] ? "" : "disabled"}>${icn(ic)}</button>`;
   const rows = (s.items || []).map(it => {
     const e = X[it.ex], w = working(it.sets); if (!w.length) return "";
-    const g = []; w.forEach(x => { const l = g.at(-1); if (l && e?.u !== "s" && e?.u !== "m" && +l.kg === +x.kg) l.r.push(x.r); else g.push({ kg: x.kg, r: [x.r] }); });
-    const txt = g.map(x => setTxt({ kg: x.kg, r: x.r.length > 1 ? x.r.join(", ") : x.r[0] }, e?.u || "r")).join(" / ");
+    const txt = setsTxt(w, e?.u);
     const p = e && perf(e, w, bwAt(s.date)), o = e && hist(it.ex).filter(x => x.date < s.date).at(-1), c = o && o.best && o.loaded === p.loaded ? (p.best / o.best - 1) * 100 : null, r = c === null ? 0 : Math.round(c * 10) / 10;
     const evo = c === null ? (e && !o ? `<span class="mut sm">1re fois</span>` : "") : `<b class="${r > 0 ? "up" : r < 0 ? "dn" : "mut"}">${r > 0 ? "+" : ""}${r ? `${fr(r)} %` : "="}</b><small>depuis le ${dl(o.date, { day: "numeric", month: "numeric" })}</small>`;
     return `<button class="row" ${e ? `data-a="exd" data-id="${esc(it.ex)}"` : "disabled"}><span><b>${esc(e?.n || it.n || "Exercice")}</b><small>${txt}</small></span><span>${evo}</span></button>`;
@@ -1472,6 +1479,10 @@ function vReport(s) {
   const a = bil(s), goal = s.goal || cfg.goal, gs = Object.entries(a.g).sort((x, y) => y[1].sets - x[1].sets), mt = a.mode.f + a.mode.h + a.mode.e, pc = v => mt ? Math.round(v / mt * 100) : 0;
   const L = g => a.g[g] ? a.g[g].stim / USEFUL : a.light.includes(g) ? .01 : 0;
   const detail = g => { const all = Object.keys(M).filter(k => M[k][1] === g), on = all.filter(k => a.parts[k]).sort((x, y) => a.parts[y] - a.parts[x]); return all.length > 1 && on.length ? `<p class="mut sm" style="margin-bottom:10px">${on.map(k => `${M[k][0]} : ${fr(a.parts[k])}`).join("<br>")}</p>` : ""; };
+  const did = {}; (s.items || []).forEach(i => { const w = working(i.sets); if (X[i.ex] && w.length) (did[i.ex] ||= []).push(...w); });
+  const names = l => l.map(g => G[g]).join(", "), line = (t, l) => l.length ? `<small><i>${t}</i>${names(l)}</small>` : "";
+  const exos = Object.entries(did).map(([id, w]) => { const e = X[id], m = impact(e); return `<div class="row"><button class="exb did" data-a="exd" data-id="${esc(id)}">${pic(e)}<span><b>${esc(e.n)}</b><small>${pl(w.length, "série")} : ${setsTxt(w, e.u)}</small>${line("Principal", m.main)}${line("Secondaire", m.sec)}${line("Un peu", m.light)}</span></button></div>`; }).join("");
+  const by = g => Object.keys(did).filter(id => impact(X[id]).light.includes(g)).map(id => esc(X[id].n)).join(", ");
   const bar1 = `<div class="bar1"><button class="ic" data-a="repX" aria-label="Fermer le bilan">${icn("l")}</button><b>${dl(s.date)}</b><button class="tx" data-a="open" data-c="sessions" data-id="${esc(s.id)}">Modifier</button></div>`;
   if (!a.sets) return top(bar1 + `<h1>${esc(s.name || "Séance")}</h1>`) + sec("", `<p class="empty">Aucune série de musculation validée : pas de bilan de volume pour cette séance.</p>`);
   return top(`${bar1}<h1>${a.score} % du volume utile pour ${GOALS[goal].pour}</h1>
@@ -1480,7 +1491,8 @@ function vReport(s) {
     <div class="hero lg"><div class="facts"><div><b>${pl(a.sets, "série")}</b>dont ${fr(a.hard)} efficaces</div><div><b>${kgT(a.ton)}</b>soulevés</div>${s.end - s.start > 3e5 ? `<div><b>${dur(s.end - s.start)}</b>de séance</div>` : ""}</div>${body(L)}${LGD}</div>`)
     + (a.records.length ? sec("Records battus", a.records.map(r => `<button class="row" data-a="exd" data-id="${esc(r.ex.id)}"><span><b>${esc(r.ex.n)}</b><small>${setTxt(r.bs, r.ex.u)}</small></span><span><b>${fr(r.best)}${r.loaded ? " kg" : ""}</b><small>${r.loaded ? "1RM estimé" : UNIT[r.ex.u]}</small></span></button>`).join("")) : "")
     + sec(`Type de travail : ${modeLabel(a.mode).toLowerCase()}`, `<div class="split" aria-hidden="true"><i class="m-f" style="width:${pc(a.mode.f)}%"></i><i class="m-h" style="width:${pc(a.mode.h)}%"></i><i class="m-e" style="width:${pc(a.mode.e)}%"></i></div><div class="mode"><div class="a"><b>${pc(a.mode.f)} %</b>Force<br><span class="mut">1 à 5 reps</span></div><div class="b"><b>${pc(a.mode.h)} %</b>Hypertrophie<br><span class="mut">6 à 15 reps</span></div><div class="c"><b>${pc(a.mode.e)} %</b>Endurance<br><span class="mut">16 et plus</span></div></div>`)
-    + sec("Volume par muscle", `<p class="mut sm" style="margin-bottom:8px">Barre pleine à ${USEFUL} séries. Une série compte 1 pour un muscle principal et 0,5 pour un muscle secondaire.</p>` + gs.map(([g, o]) => `<button class="mr" data-a="mus" data-g="${g}"><span>${G[g]}</span><span class="trk"><i style="width:${Math.min(100, o.stim / USEFUL * 100)}%;background:${bar(tint(o.stim / USEFUL))}"></i></span><span><b>${pl(o.stim, "série")}</b><br><span class="mut sm">${o.ton ? kgT(o.ton) : ""}</span></span></button>${detail(g)}`).join("") + (a.light.length ? `<p class="mut" style="margin-top:14px">Légèrement sollicités, non comptés : ${a.light.map(g => G[g].toLowerCase()).join(", ")}.</p>` : ""))
+    + sec("Exercices faits", exos)
+    + sec("Volume par muscle", `<p class="mut sm" style="margin-bottom:8px">Barre pleine à ${USEFUL} séries. Une série compte 1 pour un muscle principal et 0,5 pour un muscle secondaire.</p>` + gs.map(([g, o]) => `<button class="mr" data-a="mus" data-g="${g}"><span>${G[g]}</span><span class="trk"><i style="width:${Math.min(100, o.stim / USEFUL * 100)}%;background:${bar(tint(o.stim / USEFUL))}"></i></span><span><b>${pl(o.stim, "série")}</b><br><span class="mut sm">${o.ton ? kgT(o.ton) : ""}</span></span></button>${detail(g)}`).join("") + (a.light.length ? `<h2 style="margin:18px 0 6px">Un peu sollicités, non comptés</h2>${a.light.map(g => `<p class="mut sm" style="margin-top:6px"><b style="color:var(--ink)">${G[g]}</b> : ${by(g)}</p>`).join("")}` : ""))
     + `<section class="in"><details class="src"><summary>D'où viennent ces chiffres</summary>${SRC}</details></section>`;
 }
 

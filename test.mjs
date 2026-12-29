@@ -1,7 +1,7 @@
 // node test.mjs : vérifie le moteur de calcul contenu dans index.html
 import assert from "node:assert/strict"; import fs from "node:fs";
 const src = fs.readFileSync(new URL("index.html", import.meta.url), "utf8").match(/<script id="core">([\s\S]*?)<\/script>\s*<script id="schemas">([\s\S]*?)<\/script>/).slice(1).join("");
-const c = new Function(src + ";return {BASE,PRI,M,G,analyse,advise,load,sides,monday,addDays,groupsOf,frame,patOf,PAT,thumb,varOf,gripSvg,weekSay,share}")();
+const c = new Function(src + ";return {BASE,PRI,M,G,analyse,advise,load,sides,monday,addDays,groupsOf,frame,patOf,PAT,thumb,varOf,gripSvg,weekSay,share,impact}")();
 const X = Object.fromEntries(c.BASE.map(e => [e.id, e])), bench = "developpe-couche-barre";
 assert(c.BASE.length > 250); for (const l of Object.values(c.PRI)) for (const id of l) assert(X[id], id);
 for (const e of c.BASE) for (const k in e.m) assert(c.G[c.M[k][1]]);
@@ -34,6 +34,9 @@ assert(c.analyse(mk("a", "2026-01-05", 80, 8, "2"), X).g.pec.stim > c.analyse(mk
 // toute poussée ou tirage polyarticulaire compte les bras
 for (const e of c.BASE) if (/^(développé|chest|pompes|dips|tirage|tractions|floor press|squeeze press|rowing (?!menton))/i.test(e.n)) { const g = c.groupsOf(e); assert(g.tri || g.bic, e.n); }
 const lt = c.analyse(mk("l", "2026-01-05", 10, 12, "2", 3, "elevations-laterales-halteres"), X); assert.deepEqual(lt.light, ["trap"]);
+// muscles d'un exercice par niveau, chaque muscle à un seul niveau
+assert.deepEqual(c.impact(X["elevations-laterales-halteres"]).light, ["trap"]); assert.deepEqual([c.impact(X[bench]).main, c.impact(X[bench]).sec.includes("tri")], [["pec"], true]);
+for (const e of c.BASE) { const l = Object.values(c.impact(e)).flat(); assert.equal(l.length, new Set(l).size, e.n); }
 // charges
 assert.equal(c.load(X["tractions-pronation"], 10, 70), 80); assert.equal(c.load(X["tractions-assistees-machine"], 20, 70), 50);
 assert.equal(c.sides(X["developpe-incline-halteres"]), 2); assert.equal(c.sides(X["squat-goblet"]), 1);
